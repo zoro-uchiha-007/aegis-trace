@@ -125,31 +125,292 @@ ALTER TABLE public.threat_graph_edges ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.route_hops ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
 
--- Allow authenticated users to view cases
-CREATE POLICY "Allow authenticated read on cases" ON public.cases
-    FOR SELECT TO authenticated USING (true);
+-- Scoped RLS policies for cases (owner-only writes; read access for owner or seeded demo case)
+CREATE POLICY "Users can read own or demo cases" ON public.cases
+    FOR SELECT TO authenticated
+    USING (auth.uid() = created_by OR created_by IS NULL);
 
-CREATE POLICY "Allow authenticated insert/update on cases" ON public.cases
-    FOR ALL TO authenticated USING (true) WITH CHECK (true);
+CREATE POLICY "Users can insert own cases" ON public.cases
+    FOR INSERT TO authenticated
+    WITH CHECK (auth.uid() = created_by);
 
--- Allow authenticated on related tables
-CREATE POLICY "Allow authenticated all on case_evidence" ON public.case_evidence FOR ALL TO authenticated USING (true);
-CREATE POLICY "Allow authenticated all on case_findings" ON public.case_findings FOR ALL TO authenticated USING (true);
-CREATE POLICY "Allow authenticated all on ioc" ON public.ioc FOR ALL TO authenticated USING (true);
-CREATE POLICY "Allow authenticated all on threat_graph_edges" ON public.threat_graph_edges FOR ALL TO authenticated USING (true);
-CREATE POLICY "Allow authenticated all on route_hops" ON public.route_hops FOR ALL TO authenticated USING (true);
-CREATE POLICY "Allow authenticated all on audit_log" ON public.audit_log FOR ALL TO authenticated USING (true);
+CREATE POLICY "Users can update own cases" ON public.cases
+    FOR UPDATE TO authenticated
+    USING (auth.uid() = created_by)
+    WITH CHECK (auth.uid() = created_by);
 
--- Allow public read/write on ip_geolocation for cached backend operations
-CREATE POLICY "Allow service/authenticated all on ip_geolocation" ON public.ip_geolocation FOR ALL USING (true);
+CREATE POLICY "Users can delete own cases" ON public.cases
+    FOR DELETE TO authenticated
+    USING (auth.uid() = created_by);
 
--- Also enable anonymous read for demo/public prototype mode
-CREATE POLICY "Allow anon read cases" ON public.cases FOR SELECT TO anon USING (true);
-CREATE POLICY "Allow anon read evidence" ON public.case_evidence FOR SELECT TO anon USING (true);
-CREATE POLICY "Allow anon read findings" ON public.case_findings FOR SELECT TO anon USING (true);
-CREATE POLICY "Allow anon read ioc" ON public.ioc FOR SELECT TO anon USING (true);
-CREATE POLICY "Allow anon read graph" ON public.threat_graph_edges FOR SELECT TO anon USING (true);
-CREATE POLICY "Allow anon read hops" ON public.route_hops FOR SELECT TO anon USING (true);
+-- Scoped RLS policies for case_evidence
+CREATE POLICY "Users can read evidence for own or demo cases" ON public.case_evidence
+    FOR SELECT TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND (c.created_by = auth.uid() OR c.created_by IS NULL)
+        )
+    );
+CREATE POLICY "Users can insert evidence for own cases" ON public.case_evidence
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    );
+CREATE POLICY "Users can update evidence for own cases" ON public.case_evidence
+    FOR UPDATE TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    )
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    );
+CREATE POLICY "Users can delete evidence for own cases" ON public.case_evidence
+    FOR DELETE TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    );
+
+-- Scoped RLS policies for case_findings
+CREATE POLICY "Users can read findings for own or demo cases" ON public.case_findings
+    FOR SELECT TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND (c.created_by = auth.uid() OR c.created_by IS NULL)
+        )
+    );
+CREATE POLICY "Users can insert findings for own cases" ON public.case_findings
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    );
+CREATE POLICY "Users can update findings for own cases" ON public.case_findings
+    FOR UPDATE TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    )
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    );
+CREATE POLICY "Users can delete findings for own cases" ON public.case_findings
+    FOR DELETE TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    );
+
+-- Scoped RLS policies for ioc
+CREATE POLICY "Users can read ioc for own or demo cases" ON public.ioc
+    FOR SELECT TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND (c.created_by = auth.uid() OR c.created_by IS NULL)
+        )
+    );
+CREATE POLICY "Users can insert ioc for own cases" ON public.ioc
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    );
+CREATE POLICY "Users can update ioc for own cases" ON public.ioc
+    FOR UPDATE TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    )
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    );
+CREATE POLICY "Users can delete ioc for own cases" ON public.ioc
+    FOR DELETE TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    );
+
+-- Scoped RLS policies for threat_graph_edges
+CREATE POLICY "Users can read graph edges for own or demo cases" ON public.threat_graph_edges
+    FOR SELECT TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND (c.created_by = auth.uid() OR c.created_by IS NULL)
+        )
+    );
+CREATE POLICY "Users can insert graph edges for own cases" ON public.threat_graph_edges
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    );
+CREATE POLICY "Users can update graph edges for own cases" ON public.threat_graph_edges
+    FOR UPDATE TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    )
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    );
+CREATE POLICY "Users can delete graph edges for own cases" ON public.threat_graph_edges
+    FOR DELETE TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    );
+
+-- Scoped RLS policies for route_hops
+CREATE POLICY "Users can read route hops for own or demo cases" ON public.route_hops
+    FOR SELECT TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND (c.created_by = auth.uid() OR c.created_by IS NULL)
+        )
+    );
+CREATE POLICY "Users can insert route hops for own cases" ON public.route_hops
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    );
+CREATE POLICY "Users can update route hops for own cases" ON public.route_hops
+    FOR UPDATE TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    )
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    );
+CREATE POLICY "Users can delete route hops for own cases" ON public.route_hops
+    FOR DELETE TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    );
+
+-- Scoped RLS policies for audit_log
+CREATE POLICY "Users can read audit logs for own or demo cases" ON public.audit_log
+    FOR SELECT TO authenticated
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND (c.created_by = auth.uid() OR c.created_by IS NULL)
+        )
+    );
+CREATE POLICY "Users can insert audit logs for own cases" ON public.audit_log
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by = auth.uid()
+        )
+    );
+
+-- ip_geolocation is written exclusively by the server via service_role (which bypasses RLS).
+-- Authenticated users may read cached geolocation entries.
+CREATE POLICY "Authenticated users can read ip_geolocation cache" ON public.ip_geolocation
+    FOR SELECT TO authenticated
+    USING (auth.uid() IS NOT NULL);
+
+-- Anonymous read-only access restricted strictly to seeded demo cases (created_by IS NULL)
+CREATE POLICY "Allow anon read demo cases" ON public.cases
+    FOR SELECT TO anon
+    USING (created_by IS NULL);
+CREATE POLICY "Allow anon read demo evidence" ON public.case_evidence
+    FOR SELECT TO anon
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by IS NULL
+        )
+    );
+CREATE POLICY "Allow anon read demo findings" ON public.case_findings
+    FOR SELECT TO anon
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by IS NULL
+        )
+    );
+CREATE POLICY "Allow anon read demo ioc" ON public.ioc
+    FOR SELECT TO anon
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by IS NULL
+        )
+    );
+CREATE POLICY "Allow anon read demo graph" ON public.threat_graph_edges
+    FOR SELECT TO anon
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by IS NULL
+        )
+    );
+CREATE POLICY "Allow anon read demo hops" ON public.route_hops
+    FOR SELECT TO anon
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.cases c
+            WHERE c.id = case_id AND c.created_by IS NULL
+        )
+    );
 
 -- Enable Realtime publication
 ALTER PUBLICATION supabase_realtime ADD TABLE public.cases;

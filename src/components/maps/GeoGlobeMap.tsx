@@ -45,53 +45,55 @@ export const GeoGlobeMap: React.FC<GeoGlobeMapProps> = ({ hops, onSelectHop }) =
   useEffect(() => {
     if (!mapContainerRef.current) return;
 
-    const mapboxToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN?.trim();
+    let cancelled = false;
+    let map: maplibregl.Map | null = null;
 
-    const mapStyle: maplibregl.StyleSpecification = mapboxToken
-      ? {
-          version: 8,
-          sources: {
-            'mapbox-dark': {
-              type: 'raster',
-              tiles: [
-                `https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/512/{z}/{x}/{y}?access_token=${mapboxToken}`,
-              ],
-              tileSize: 512,
-              attribution: '&copy; Mapbox &copy; OpenStreetMap contributors',
-            },
-          },
-          layers: [
-            {
-              id: 'mapbox-dark-layer',
-              type: 'raster',
-              source: 'mapbox-dark',
-              minzoom: 0,
-              maxzoom: 22,
-            },
-          ],
+    async function initMap() {
+      let tileUrl =
+        'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+      let tileSize = 256;
+      let maxZoom = 16;
+      let attribution = '&copy; Esri &copy; OpenStreetMap contributors';
+      let sourceName = 'esri-dark';
+
+      try {
+        const res = await fetch('/api/map-tiles/config');
+        if (res.ok) {
+          const cfg = await res.json();
+          if (typeof cfg.tileUrl === 'string' && cfg.tileUrl) {
+            tileUrl = cfg.tileUrl;
+            tileSize = typeof cfg.tileSize === 'number' ? cfg.tileSize : 256;
+            maxZoom = typeof cfg.maxZoom === 'number' ? cfg.maxZoom : 16;
+            attribution = typeof cfg.attribution === 'string' ? cfg.attribution : attribution;
+            sourceName = cfg.provider === 'mapbox' ? 'mapbox-dark' : 'esri-dark';
+          }
         }
-      : {
-          version: 8,
-          sources: {
-            'esri-dark': {
-              type: 'raster',
-              tiles: [
-                'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-              ],
-              tileSize: 256,
-              attribution: '&copy; Esri &copy; OpenStreetMap contributors',
-            },
+      } catch {
+        // Fallback to Esri dark gray tiles
+      }
+
+      if (cancelled || !mapContainerRef.current) return;
+
+      const mapStyle: maplibregl.StyleSpecification = {
+        version: 8,
+        sources: {
+          [sourceName]: {
+            type: 'raster',
+            tiles: [tileUrl],
+            tileSize,
+            attribution,
           },
-          layers: [
-            {
-              id: 'esri-dark-layer',
-              type: 'raster',
-              source: 'esri-dark',
-              minzoom: 0,
-              maxzoom: 16,
-            },
-          ],
-        };
+        },
+        layers: [
+          {
+            id: `${sourceName}-layer`,
+            type: 'raster',
+            source: sourceName,
+            minzoom: 0,
+            maxzoom: maxZoom,
+          },
+        ],
+      };
 
     // Center on first plottable hop, or world view if none
     const initialCenter: [number, number] =
@@ -100,17 +102,17 @@ export const GeoGlobeMap: React.FC<GeoGlobeMapProps> = ({ hops, onSelectHop }) =
         : [20, 20];
     const initialZoom = plottableHops.length > 0 ? 3 : 1.6;
 
-    const map = new maplibregl.Map({
+    const currentMap = new maplibregl.Map({
       container: mapContainerRef.current,
       style: mapStyle,
       center: initialCenter,
       zoom: initialZoom,
       attributionControl: false,
     });
+    map = currentMap;
+    mapInstanceRef.current = currentMap;
 
-    mapInstanceRef.current = map;
-
-    map.on('load', () => {
+    currentMap.on('load', () => {
       // Draw great-circle arcs between plottable hops
       for (let i = 0; i < validCoordinates.length - 1; i++) {
         const start = validCoordinates[i];
@@ -121,12 +123,12 @@ export const GeoGlobeMap: React.FC<GeoGlobeMapProps> = ({ hops, onSelectHop }) =
         const layerId = `arc-layer-${i}`;
         const glowLayerId = `arc-glow-${i}`;
 
-        if (!map.getSource(sourceId)) {
-          map.addSource(sourceId, { type: 'geojson', data: arcFeature });
-          map.addLayer({ id: glowLayerId, type: 'line', source: sourceId,
+        if (!currentMap.getSource(sourceId)) {
+          currentMap.addSource(sourceId, { type: 'geojson', data: arcFeature });
+          currentMap.addLayer({ id: glowLayerId, type: 'line', source: sourceId,
             paint: { 'line-color': i === 0 ? '#ffb4ab' : '#4cd7f6', 'line-width': 6, 'line-opacity': 0.35, 'line-blur': 3 },
           });
-          map.addLayer({ id: layerId, type: 'line', source: sourceId,
+          currentMap.addLayer({ id: layerId, type: 'line', source: sourceId,
             paint: { 'line-color': i === 0 ? '#ffb4ab' : '#4cd7f6', 'line-width': 2.5, 'line-dasharray': [3, 2] },
           });
         }
@@ -181,19 +183,29 @@ export const GeoGlobeMap: React.FC<GeoGlobeMapProps> = ({ hops, onSelectHop }) =
         el.addEventListener('click', () => {
           setSelectedHop(hop);
           if (onSelectHop) onSelectHop(hop);
-          map.flyTo({ center: [lng, lat], zoom: 5, duration: 1200 });
+          currentMap.flyTo({ center: [lng, lat], zoom: 5, duration: 1200 });
         });
 
         const marker = new maplibregl.Marker({ element: el })
           .setLngLat([lng, lat])
           .setPopup(popup)
-          .addTo(map);
+          .addTo(currentMap);
 
         markersRef.current.push(marker);
       });
     });
 
-    return () => { map.remove(); };
+    }
+
+    initMap();
+
+    return () => {
+      cancelled = true;
+      if (map) {
+        map.remove();
+      }
+      mapInstanceRef.current = null;
+    };
   }, [hops]);
 
   // ── Rotation ────────────────────────────────────────────────────────────────

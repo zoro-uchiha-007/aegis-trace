@@ -12,7 +12,7 @@
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase | Public Client API Key | Free | [supabase.com](https://supabase.com) → Project Settings → API |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase | Server-side Admin Key | Free | [supabase.com](https://supabase.com) → Project Settings → API |
 | `IPINFO_TOKEN` | ipinfo.io | Server-side IP Geolocation | 50,000 requests/month free | [ipinfo.io/signup](https://ipinfo.io/signup) → Access Token |
-| `NEXT_PUBLIC_MAPBOX_TOKEN` | Mapbox | (Optional) 3D Vector Map tiles | 50,000 map loads/month free | [mapbox.com](https://mapbox.com) *(Optional: MapLibre Dark Matter fallback works automatically if empty)* |
+| `MAPBOX_TOKEN` | Mapbox | (Optional, Server-side) 3D Vector Map tiles proxy | 50,000 map loads/month free | [mapbox.com](https://mapbox.com) *(Optional: Esri Dark Gray fallback works automatically if empty)* |
 
 ---
 
@@ -90,7 +90,7 @@ Add the following keys:
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` = `your-anon-key`
 - `SUPABASE_SERVICE_ROLE_KEY` = `your-service-role-key`
 - `IPINFO_TOKEN` = `your-ipinfo-token`
-- `NEXT_PUBLIC_MAPBOX_TOKEN` = *(optional)*
+- `MAPBOX_TOKEN` = *(optional, server-side only)*
 
 ### Step 3: Deploy
 Click **Deploy**! Vercel will build the Next.js application and generate your live production URL (e.g. `https://aegis-trace.vercel.app`).
