@@ -6,6 +6,30 @@ import type { NextRequest } from 'next/server';
 /** Routes that do NOT require authentication (public routes) */
 const PUBLIC_ROUTES = ['/login', '/safety-intervention'];
 
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https://lh3.googleusercontent.com https://contribution.usercontent.google.com https://services.arcgisonline.com https://api.mapbox.com",
+  "worker-src 'self' blob:",
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://gmail.googleapis.com https://www.googleapis.com https://oauth2.googleapis.com https://services.arcgisonline.com https://api.mapbox.com https://ipinfo.io",
+  "upgrade-insecure-requests",
+].join('; ');
+
+function applySecurityHeaders(response: NextResponse): NextResponse {
+  response.headers.set('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+  response.headers.set('X-Content-Type-Options', 'nosniff');
+  response.headers.set('X-Frame-Options', 'DENY');
+  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  return response;
+}
+
 // ─── Load Balancer ────────────────────────────────────────────────────────────
 
 /**
@@ -77,7 +101,7 @@ export function middleware(request: NextRequest) {
 
   // ── Load balancer: intercept /api/* first ──
   const lbResponse = getLoadBalancedResponse(request);
-  if (lbResponse) return lbResponse;
+  if (lbResponse) return applySecurityHeaders(lbResponse);
 
   // ── Auth protection ──
   // Allow public routes and static assets
@@ -87,7 +111,7 @@ export function middleware(request: NextRequest) {
     pathname.startsWith('/api') ||
     pathname.includes('.')
   ) {
-    return NextResponse.next();
+    return applySecurityHeaders(NextResponse.next());
   }
 
   // Check for session token in cookies (set on login)
@@ -97,10 +121,10 @@ export function middleware(request: NextRequest) {
   if (!sessionToken) {
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('redirect', pathname);
-    return NextResponse.redirect(loginUrl);
+    return applySecurityHeaders(NextResponse.redirect(loginUrl));
   }
 
-  return NextResponse.next();
+  return applySecurityHeaders(NextResponse.next());
 }
 
 export const config = {
