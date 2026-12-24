@@ -15,6 +15,7 @@ import {
 } from '@/lib/gmail/gmail-client';
 import { ingestAndAnalyzeEml } from '@/lib/services/cases';
 import { getUserCaseId } from '@/lib/auth';
+import { SafeLinkSandbox } from '@/components/evidence/SafeLinkSandbox';
 
 interface StreamEvent {
   type: 'step' | 'result' | 'error';
@@ -566,9 +567,26 @@ export const GmailInboxPanel: React.FC<GmailInboxPanelProps> = ({ onEmailAnalyze
                 )}
               </div>
             )}
+
+            {/* Safe Link Sandbox Preview for extracted URLs */}
+            {streamResult && (
+              <div className="mx-4 mb-4">
+                <SafeLinkSandbox
+                  urls={Array.isArray(streamResult.extractedUrls) ? streamResult.extractedUrls : []}
+                  compact
+                />
+              </div>
+            )}
           </div>
         )}
       </div>
+
+      {/* Standalone Safe Link Sandbox Preview when no message stream is open */}
+      {!streamResult && (
+        <div className="px-5 py-3 border-t border-outline-variant/15 bg-surface-container-low/50">
+          <SafeLinkSandbox />
+        </div>
+      )}
     </div>
   );
 };

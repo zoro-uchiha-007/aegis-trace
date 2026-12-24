@@ -110,6 +110,7 @@ export async function POST(request: NextRequest) {
             isSpoofedDomain: s.isSpoofedDomain,
             hasMaliciousAttachment: s.hasMaliciousAttachment,
             hasSuspiciousLinks: s.hasSuspiciousLinks,
+            extractedUrls: parsed.extractedUrls || [],
             attemptedWireUsd: s.attemptedWireUsd,
             targetRole: s.targetRole,
             subject: parsed.subject,
