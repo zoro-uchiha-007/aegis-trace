@@ -11,6 +11,7 @@ import {
   fetchInboxMessages,
   fetchRawEml,
   GmailMessage,
+  GmailFolder,
 } from '@/lib/gmail/gmail-client';
 import { ingestAndAnalyzeEml } from '@/lib/services/cases';
 import { getUserCaseId } from '@/lib/auth';
@@ -41,6 +42,7 @@ export const GmailInboxPanel: React.FC<GmailInboxPanelProps> = ({ onEmailAnalyze
   const [connected, setConnected] = useState(false);
   const [userEmail, setUserEmail] = useState('');
   const [messages, setMessages] = useState<GmailMessage[]>([]);
+  const [folder, setFolder] = useState<GmailFolder>('ALL');
   const [isLoadingInbox, setIsLoadingInbox] = useState(false);
   const [inboxError, setInboxError] = useState('');
 
@@ -86,13 +88,13 @@ export const GmailInboxPanel: React.FC<GmailInboxPanelProps> = ({ onEmailAnalyze
     }
   }, []);
 
-  // ── Load inbox when connected ─────────────────────────────────────────────
+  // ── Load inbox + spam when connected ──────────────────────────────────────
   const loadInbox = useCallback(async () => {
     if (!isGmailConnected()) return;
     setIsLoadingInbox(true);
     setInboxError('');
     try {
-      const msgs = await fetchInboxMessages(15);
+      const msgs = await fetchInboxMessages(20, folder);
       setMessages(msgs);
       setCountdown(POLL_INTERVAL);
     } catch (err: any) {
@@ -102,12 +104,12 @@ export const GmailInboxPanel: React.FC<GmailInboxPanelProps> = ({ onEmailAnalyze
         setMessages([]);
         setInboxError('Session expired. Please reconnect Gmail.');
       } else {
-        setInboxError(err?.message || 'Failed to load inbox.');
+        setInboxError(err?.message || 'Failed to load messages.');
       }
     } finally {
       setIsLoadingInbox(false);
     }
-  }, []);
+  }, [folder]);
 
   // ── Auto-refresh every POLL_INTERVAL seconds ──────────────────────────────
   useEffect(() => {
@@ -281,7 +283,7 @@ export const GmailInboxPanel: React.FC<GmailInboxPanelProps> = ({ onEmailAnalyze
               Connect Gmail Inbox
             </h3>
             <p className="text-sm text-on-surface-variant max-w-sm mt-1">
-              Securely connect your Gmail account. AEGIS-TRACE will monitor your inbox and let you run one-click forensic analysis on any email — no manual export required.
+              Securely connect your Gmail account to inspect both <strong>Inbox</strong> (threats Gmail may have missed) and <strong>Spam</strong> (quarantined messages needing forensic explanation, IP relay tracing, and IOC correlation).
             </p>
           </div>
 
@@ -358,6 +360,44 @@ export const GmailInboxPanel: React.FC<GmailInboxPanelProps> = ({ onEmailAnalyze
         </div>
       </div>
 
+      {/* Folder filter tabs: All (Inbox + Spam) | Inbox | Spam */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 bg-surface-container-low/60 border-b border-outline-variant/15">
+        <div className="flex items-center gap-1.5">
+          {([
+            { id: 'ALL', label: 'All (Inbox + Spam)', icon: 'all_inbox' },
+            { id: 'INBOX', label: 'Inbox', icon: 'inbox' },
+            { id: 'SPAM', label: 'Spam Folder', icon: 'report' },
+          ] as { id: GmailFolder; label: string; icon: string }[]).map((tab) => {
+            const active = folder === tab.id;
+            const spamCount = messages.filter((m) => m.isSpam).length;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setFolder(tab.id)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 border transition-all ${
+                  active
+                    ? tab.id === 'SPAM'
+                      ? 'bg-error-container/30 text-error border-error/30'
+                      : 'bg-primary/15 text-primary border-primary/30'
+                    : 'bg-surface-container text-on-surface-variant border-outline-variant/20 hover:bg-surface-container-high'
+                }`}
+              >
+                <span className="material-symbols-outlined" style={{ fontSize: '14px' }}>{tab.icon}</span>
+                <span>{tab.label}</span>
+                {tab.id === 'SPAM' && folder !== 'INBOX' && spamCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-error text-on-error text-[9px] font-mono font-bold">
+                    {spamCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <span className="text-[10px] text-on-surface-variant font-code-sm">
+          Forensic audit: inspect missed Inbox phishing &amp; quarantined Spam origins
+        </span>
+      </div>
+
       <div className="flex flex-col lg:flex-row min-h-0">
         {/* ── Message List ───────────────────────────────────────────────── */}
         <div className="flex-1 min-w-0 overflow-y-auto max-h-[480px] divide-y divide-outline-variant/10">
@@ -376,7 +416,9 @@ export const GmailInboxPanel: React.FC<GmailInboxPanelProps> = ({ onEmailAnalyze
           ) : messages.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 gap-2 text-on-surface-variant">
               <span className="material-symbols-outlined text-3xl">inbox</span>
-              <span className="text-sm">No messages found in inbox</span>
+              <span className="text-sm">
+                No messages found in {folder === 'SPAM' ? 'Spam folder' : folder === 'INBOX' ? 'Inbox' : 'Inbox or Spam'}
+              </span>
             </div>
           ) : (
             messages.map((msg) => {
@@ -403,8 +445,15 @@ export const GmailInboxPanel: React.FC<GmailInboxPanelProps> = ({ onEmailAnalyze
                   {/* Message content */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2 mb-0.5">
-                      <span className={`text-xs font-semibold truncate ${msg.isUnread ? 'text-on-surface' : 'text-on-surface-variant'}`}>
-                        {msg.fromAddress || msg.from}
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <span className={`text-xs font-semibold truncate ${msg.isUnread ? 'text-on-surface' : 'text-on-surface-variant'}`}>
+                          {msg.fromAddress || msg.from}
+                        </span>
+                        {msg.isSpam && (
+                          <span className="flex-shrink-0 px-1.5 py-0.2 rounded bg-error-container/30 text-error border border-error/30 text-[9px] font-mono font-bold uppercase tracking-wide">
+                            Gmail: Spam
+                          </span>
+                        )}
                       </span>
                       <span className="text-[10px] text-outline flex-shrink-0 font-code-sm">
                         {formatDate(msg.date)}

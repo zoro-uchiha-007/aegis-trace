@@ -74,6 +74,8 @@ export async function initiateGmailOAuth() {
 
 // ─── Gmail API Calls ──────────────────────────────────────────────────────────
 
+export type GmailFolder = 'INBOX' | 'SPAM' | 'ALL';
+
 export interface GmailMessage {
   id: string;
   threadId: string;
@@ -84,18 +86,36 @@ export interface GmailMessage {
   to: string;
   date: string;
   isUnread: boolean;
+  isSpam: boolean;
   labelIds: string[];
   sizeEstimate: number;
 }
 
-/** Fetch the latest N messages from the inbox */
-export async function fetchInboxMessages(maxResults = 20): Promise<GmailMessage[]> {
+/** Fetch the latest N messages from Inbox, Spam, or both (excluding Trash) */
+export async function fetchInboxMessages(
+  maxResults = 20,
+  folder: GmailFolder = 'ALL',
+): Promise<GmailMessage[]> {
   const token = getGmailToken();
   if (!token) throw new Error('Not authenticated with Gmail');
 
+  const queryParams = new URLSearchParams({
+    maxResults: String(maxResults),
+  });
+
+  if (folder === 'INBOX') {
+    queryParams.set('labelIds', 'INBOX');
+  } else if (folder === 'SPAM') {
+    queryParams.set('includeSpamTrash', 'true');
+    queryParams.set('labelIds', 'SPAM');
+  } else {
+    queryParams.set('includeSpamTrash', 'true');
+    queryParams.set('q', 'in:inbox OR in:spam');
+  }
+
   // List messages
   const listRes = await fetch(
-    `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=${maxResults}&labelIds=INBOX`,
+    `https://gmail.googleapis.com/gmail/v1/users/me/messages?${queryParams.toString()}`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
 
@@ -127,6 +147,7 @@ export async function fetchInboxMessages(maxResults = 20): Promise<GmailMessage[
     const fromFull = getHeader('From');
     const fromAddress = fromFull.match(/<(.+?)>/)?.[1] || fromFull;
 
+    const labelIds: string[] = msg.labelIds || [];
     return {
       id: msg.id,
       threadId: msg.threadId,
@@ -136,8 +157,9 @@ export async function fetchInboxMessages(maxResults = 20): Promise<GmailMessage[
       fromAddress,
       to: getHeader('To'),
       date: getHeader('Date'),
-      isUnread: (msg.labelIds || []).includes('UNREAD'),
-      labelIds: msg.labelIds || [],
+      isUnread: labelIds.includes('UNREAD'),
+      isSpam: labelIds.includes('SPAM'),
+      labelIds,
       sizeEstimate: msg.sizeEstimate || 0,
     };
   });
