@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
-import { getSupabaseClient } from '@/lib/supabase/client';
 import { ingestAndAnalyzeEml, ingestAndAnalyzeAudio } from '@/lib/services/cases';
 import { parseEml } from '@/lib/forensics/eml-parser';
 import { getUserCaseId } from '@/lib/auth';

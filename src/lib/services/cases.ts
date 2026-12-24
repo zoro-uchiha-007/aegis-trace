@@ -16,7 +16,6 @@ import {
   INITIAL_AUDIT_LOGS,
   STANDBY_CASE
 } from './demo-data';
-import { getSupabaseClient } from '../supabase/client';
 import { parseEml } from '../forensics/eml-parser';
 import { analyzeEmailForensics, ForensicAnalysisResult } from '../forensics/eml-analyzer';
 
@@ -108,21 +107,17 @@ export function isCaseAnalyzed(): boolean {
 }
 
 export async function fetchCurrentCase(caseId: string = 'CASE-2026-00124'): Promise<CaseRecord> {
-  const supabase = getSupabaseClient();
-  if (supabase) {
-    try {
-      const { data, error } = await supabase
-        .from('cases')
-        .select('*')
-        .eq('id', caseId)
-        .single();
-      if (data && !error) {
+  try {
+    const res = await fetch(`/api/cases?type=case&caseId=${encodeURIComponent(caseId)}`);
+    if (res.ok) {
+      const { data } = await res.json();
+      if (data) {
         clientCaseState = data as CaseRecord;
         return data as CaseRecord;
       }
-    } catch (err) {
-      console.warn('Failed to fetch case from Supabase, using local state:', err);
     }
+  } catch {
+    // Fallback to local state
   }
   return clientCaseState;
 }
@@ -132,7 +127,6 @@ export async function updateCaseStatus(
   newStatus: CaseRecord['status'],
   actionDescription?: string
 ): Promise<CaseRecord> {
-  const supabase = getSupabaseClient();
   const updatedCase = {
     ...clientCaseState,
     status: newStatus,
@@ -153,82 +147,65 @@ export async function updateCaseStatus(
 
   saveToLocalStorage();
 
-  if (supabase) {
-    try {
-      await supabase
-        .from('cases')
-        .update({ status: newStatus, updated_at: new Date().toISOString() })
-        .eq('id', caseId);
-
-      if (actionDescription) {
-        await supabase
-          .from('audit_log')
-          .insert({
-            case_id: caseId,
-            actor: 'C. Vance (SOC Lead)',
-            action: actionDescription
-          });
-      }
-    } catch (err) {
-      console.warn('Failed to update case status in Supabase:', err);
-    }
+  try {
+    await fetch('/api/cases', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'updateStatus',
+        caseId,
+        status: newStatus,
+        actionDescription,
+      }),
+    });
+  } catch {
+    // Local state already updated
   }
 
   return updatedCase;
 }
 
 export async function fetchCaseFindings(caseId: string = 'CASE-2026-00124'): Promise<CaseFindings[]> {
-  const supabase = getSupabaseClient();
-  if (supabase) {
-    try {
-      const { data, error } = await supabase
-        .from('case_findings')
-        .select('*')
-        .eq('case_id', caseId)
-        .order('stage', { ascending: true });
-      if (data && !error && data.length > 0) {
+  try {
+    const res = await fetch(`/api/cases?type=findings&caseId=${encodeURIComponent(caseId)}`);
+    if (res.ok) {
+      const { data } = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
         return data as CaseFindings[];
       }
-    } catch (err) {
-      console.warn('Failed to fetch findings from Supabase, using local:', err);
     }
+  } catch {
+    // Fallback to local state
   }
   return clientFindingsState;
 }
 
 export async function fetchRouteHops(caseId: string = 'CASE-2026-00124'): Promise<RouteHop[]> {
-  const supabase = getSupabaseClient();
-  if (supabase) {
-    try {
-      const { data, error } = await supabase
-        .from('route_hops')
-        .select('*')
-        .eq('case_id', caseId)
-        .order('hop_order', { ascending: true });
-      if (data && !error && data.length > 0) {
+  try {
+    const res = await fetch(`/api/cases?type=hops&caseId=${encodeURIComponent(caseId)}`);
+    if (res.ok) {
+      const { data } = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
         return data as RouteHop[];
       }
-    } catch (err) {
-      console.warn('Failed to fetch route hops from Supabase, using local:', err);
     }
+  } catch {
+    // Fallback to local state
   }
   return clientHopsState;
 }
 
 export async function fetchIOCs(caseId: string = 'CASE-2026-00124'): Promise<IOCRecord[]> {
-  const supabase = getSupabaseClient();
-  if (supabase) {
-    try {
-      const { data, error } = await supabase
-        .from('ioc')
-        .select('*')
-        .eq('case_id', caseId);
-      if (data && !error && data.length > 0) {
+  try {
+    const res = await fetch(`/api/cases?type=ioc&caseId=${encodeURIComponent(caseId)}`);
+    if (res.ok) {
+      const { data } = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
         return data as IOCRecord[];
       }
-    } catch (err) {
-      console.warn('Failed to fetch IOCs from Supabase, using local:', err);
     }
+  } catch {
+    // Fallback to local state
   }
   return clientIocsState;
 }
@@ -237,22 +214,19 @@ export async function fetchThreatGraph(caseId: string = 'CASE-2026-00124'): Prom
   nodes: IOCRecord[];
   edges: ThreatGraphEdge[];
 }> {
-  const supabase = getSupabaseClient();
-  if (supabase) {
-    try {
-      const [nodesRes, edgesRes] = await Promise.all([
-        supabase.from('ioc').select('*').eq('case_id', caseId),
-        supabase.from('threat_graph_edges').select('*').eq('case_id', caseId)
-      ]);
-      if (nodesRes.data && edgesRes.data && nodesRes.data.length > 0) {
+  try {
+    const res = await fetch(`/api/cases?type=graph&caseId=${encodeURIComponent(caseId)}`);
+    if (res.ok) {
+      const { data } = await res.json();
+      if (data && Array.isArray(data.nodes) && data.nodes.length > 0) {
         return {
-          nodes: nodesRes.data as IOCRecord[],
-          edges: edgesRes.data as ThreatGraphEdge[]
+          nodes: data.nodes as IOCRecord[],
+          edges: (data.edges || []) as ThreatGraphEdge[],
         };
       }
-    } catch (err) {
-      console.warn('Failed to fetch threat graph from Supabase, using local:', err);
     }
+  } catch {
+    // Fallback to local state
   }
   return {
     nodes: clientIocsState,
@@ -261,20 +235,16 @@ export async function fetchThreatGraph(caseId: string = 'CASE-2026-00124'): Prom
 }
 
 export async function fetchAuditLogs(caseId: string = 'CASE-2026-00124'): Promise<AuditLogRecord[]> {
-  const supabase = getSupabaseClient();
-  if (supabase) {
-    try {
-      const { data, error } = await supabase
-        .from('audit_log')
-        .select('*')
-        .eq('case_id', caseId)
-        .order('created_at', { ascending: false });
-      if (data && !error && data.length > 0) {
+  try {
+    const res = await fetch(`/api/cases?type=logs&caseId=${encodeURIComponent(caseId)}`);
+    if (res.ok) {
+      const { data } = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
         return data as AuditLogRecord[];
       }
-    } catch (err) {
-      console.warn('Failed to fetch audit logs from Supabase, using local:', err);
     }
+  } catch {
+    // Fallback to local state
   }
   return clientAuditLogsState;
 }
@@ -295,13 +265,14 @@ export async function logAuditEvent(
   clientAuditLogsState.unshift(newLog);
   saveToLocalStorage();
 
-  const supabase = getSupabaseClient();
-  if (supabase) {
-    try {
-      await supabase.from('audit_log').insert(newLog);
-    } catch (err) {
-      console.warn('Failed to insert audit log to Supabase:', err);
-    }
+  try {
+    await fetch('/api/cases', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'logAudit', log: newLog }),
+    });
+  } catch {
+    // Local state already updated
   }
 
   return newLog;
@@ -337,27 +308,19 @@ export async function ingestAndAnalyzeEml(
 
   saveToLocalStorage();
 
-  // Async persist to Supabase if connected
-  const supabase = getSupabaseClient();
-  if (supabase) {
-    try {
-      await supabase.from('cases').upsert(analysis.caseRecord);
-      for (const finding of analysis.allFindings) {
-        await supabase.from('case_findings').upsert(finding);
-      }
-      for (const hop of analysis.routeHops) {
-        await supabase.from('route_hops').upsert(hop);
-      }
-      for (const node of analysis.threatGraph.nodes) {
-        await supabase.from('ioc').upsert(node);
-      }
-      for (const edge of analysis.threatGraph.edges) {
-        await supabase.from('threat_graph_edges').upsert(edge);
-      }
-      await supabase.from('audit_log').insert(newLog);
-    } catch (dbErr) {
-      console.warn('Supabase ingestion sync notice:', dbErr);
-    }
+  // Async persist to Supabase via server-side API route
+  try {
+    await fetch('/api/cases', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'syncAnalysis',
+        analysis,
+        log: newLog,
+      }),
+    });
+  } catch {
+    // Local state already updated
   }
 
   return analysis;

@@ -2,13 +2,9 @@
 
 import React, { Suspense, useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { getSupabaseClient } from '@/lib/supabase/client';
 import { setSessionCookie, getOrCreateGuestId } from '@/lib/auth';
 import { reloadStateForUser } from '@/lib/services/cases';
 import {
-  safeSignUp,
-  attemptAutoSignIn,
-  safeSendPasswordReset,
   getEmailCooldownRemaining,
   formatCooldown,
 } from '@/lib/supabase/auth-helpers';
@@ -74,28 +70,22 @@ function LoginForm() {
     setSignInLoading(true);
     setSignInError('');
 
-    const supabase = getSupabaseClient();
-    if (!supabase) {
-      setSignInError('Authentication service unavailable. Please check your connection.');
-      setSignInLoading(false);
-      return;
-    }
-
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: signInEmail,
-        password: signInPassword,
+      const res = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'signin', email: signInEmail, password: signInPassword }),
       });
+      const data = await res.json();
 
-      if (error) {
-        // Show the real auth error — wrong password, unverified email, etc.
-        setSignInError(error.message || 'Invalid email or password.');
+      if (!res.ok || data?.error) {
+        setSignInError(data?.error || 'Invalid email or password.');
         setSignInLoading(false);
         return;
       }
 
-      if (data?.user?.id) {
-        setSessionCookie(data.user.id);
+      if (data?.userId) {
+        setSessionCookie(data.userId);
         reloadStateForUser();
         setSignInLoading(false);
         navigateAfterLogin(redirectTo);
@@ -145,53 +135,43 @@ function LoginForm() {
       return;
     }
 
-    const supabase = getSupabaseClient();
-    if (!supabase) {
-      setRegError('Authentication service unavailable. Please check your connection.');
-      setRegLoading(false);
-      return;
-    }
+    try {
+      const res = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'signup', email: regEmail, password: regPassword }),
+      });
+      const result = await res.json();
 
-    // Use safeSignUp — handles rate-limit detection and client-side cooldown
-    const result = await safeSignUp(supabase, regEmail, regPassword);
+      if (!res.ok || result?.error) {
+        setRegError(result?.error || 'Registration failed.');
+        setRegLoading(false);
+        return;
+      }
 
-    if (result.error) {
-      setRegError(result.error);
-      setRegLoading(false);
-      return;
-    }
-
-    if (result.sessionReady && result.userId) {
-      // Supabase "Confirm Email" is OFF — user is immediately active
-      setSessionCookie(result.userId);
-      reloadStateForUser();
-      setRegLoading(false);
-      setRegSuccess('Account created! Redirecting to investigation console...');
-      setTimeout(() => navigateAfterLogin(redirectTo), 1000);
-      return;
-    }
-
-    if (result.userId && result.needsEmailConfirmation) {
-      // Try auto sign-in first (in case confirm-email was recently disabled)
-      const autoId = await attemptAutoSignIn(supabase, regEmail, regPassword);
-      if (autoId) {
-        setSessionCookie(autoId);
+      if (result.sessionReady && result.userId) {
+        setSessionCookie(result.userId);
         reloadStateForUser();
         setRegLoading(false);
         setRegSuccess('Account created! Redirecting to investigation console...');
         setTimeout(() => navigateAfterLogin(redirectTo), 1000);
         return;
       }
-      // Fallback: email confirmation required
-      setRegLoading(false);
-      setRegSuccess(
-        '✓ Registration successful — check your email to confirm your account, then sign in.'
-      );
-      return;
-    }
 
-    setRegError('Registration failed. Please try again.');
-    setRegLoading(false);
+      if (result.userId && result.needsEmailConfirmation) {
+        setRegLoading(false);
+        setRegSuccess(
+          '✓ Registration successful — check your email to confirm your account, then sign in.'
+        );
+        return;
+      }
+
+      setRegError('Registration failed. Please try again.');
+      setRegLoading(false);
+    } catch (err: any) {
+      setRegError(err?.message || 'Registration failed. Please try again.');
+      setRegLoading(false);
+    }
   };
 
   /**
@@ -205,18 +185,22 @@ function LoginForm() {
       setForgotError('Enter your email above first.');
       return;
     }
-    const supabase = getSupabaseClient();
-    if (!supabase) {
+    try {
+      const res = await fetch('/api/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reset', email: signInEmail }),
+      });
+      const result = await res.json();
+      if (!res.ok || result?.error) {
+        setForgotError(result?.error || 'Failed to send reset email.');
+        return;
+      }
+      setForgotSent(true);
+      setTimeout(() => setForgotSent(false), 5000);
+    } catch {
       setForgotError('Authentication service unavailable.');
-      return;
     }
-    const result = await safeSendPasswordReset(supabase, signInEmail);
-    if (result.error) {
-      setForgotError(result.error);
-      return;
-    }
-    setForgotSent(true);
-    setTimeout(() => setForgotSent(false), 5000);
   };
 
   return (

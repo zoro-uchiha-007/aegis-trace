@@ -67,3 +67,28 @@ test('no hardcoded JWT secrets or public service role keys exist in src/', () =>
     );
   }
 });
+
+test('browser client never bundles NEXT_PUBLIC_SUPABASE_ANON_KEY or JWTs into client chunks', () => {
+  const clientFile = fs.readFileSync(
+    path.join(ROOT, 'src', 'lib', 'supabase', 'client.ts'),
+    'utf8',
+  );
+  assert.equal(
+    clientFile.includes('NEXT_PUBLIC_SUPABASE_ANON_KEY'),
+    false,
+    'src/lib/supabase/client.ts must not reference NEXT_PUBLIC_SUPABASE_ANON_KEY',
+  );
+
+  const chunksDir = path.join(ROOT, '.next', 'static', 'chunks');
+  if (!fs.existsSync(chunksDir)) return;
+
+  const jwtPattern = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/;
+  for (const file of getSourceFiles(chunksDir)) {
+    const content = fs.readFileSync(file, 'utf8');
+    assert.equal(
+      jwtPattern.test(content),
+      false,
+      `JWT token exposed in client chunk: ${path.relative(ROOT, file)}`,
+    );
+  }
+});
